@@ -1,0 +1,41 @@
+{
+  "name": "dsh-subagent-delegation-routes",
+  "version": "0.2.3",
+  "private": true,
+  "type": "module",
+  "description": "Shows the provider/model/reasoning effort each subagent actually ran on, as its own section of the Session panel.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asd-555555/dsh-subagent-delegation-routes.git"
+  },
+  "homepage": "https://github.com/asd-555555/dsh-subagent-delegation-routes#readme",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "scripts",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-session-panel"
+      ]
+    }
+  }
+}

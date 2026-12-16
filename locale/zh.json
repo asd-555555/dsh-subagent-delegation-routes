@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "子代理委派路由",
+    "description": "在会话面板中作为独立分栏，列出每个子代理自身请求实际使用的 provider、模型与推理档位。",
+    "detail": "docs/DETAIL.md"
+  }
+}

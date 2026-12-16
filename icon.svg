@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Delegation routes">
+  <rect width="64" height="64" rx="14" fill="#1b2430"/>
+  <path d="M20 32h10M30 18V46M30 18h8M30 32h8M30 46h8" fill="none" stroke="#8fa3b8" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="18" cy="32" r="5" fill="#e8b04b"/>
+  <circle cx="45" cy="18" r="4.5" fill="#54c2a1"/>
+  <circle cx="45" cy="32" r="4.5" fill="#5aa9e6"/>
+  <circle cx="45" cy="46" r="4.5" fill="#b98ce0"/>
+</svg>

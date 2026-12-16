@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Subagent delegation routes",
+    "description": "Lists the provider, model, and reasoning effort each subagent's own requests actually used, as its own section of the Session panel.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: subagent-delegation-routes
+      name: dsh-subagent-delegation-routes
