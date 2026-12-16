@@ -25,10 +25,16 @@ globalThis.document = {
   }),
 }
 
+let mockExpandedState
 const reactStub = {
   createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
   useMemo: (factory) => factory(),
-  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+  useState: (initial) => {
+    if (mockExpandedState === undefined) mockExpandedState = typeof initial === 'function' ? initial() : initial
+    const value = mockExpandedState
+    const set = (next) => { mockExpandedState = typeof next === 'function' ? next(mockExpandedState) : next }
+    return [value, set]
+  },
   Fragment: 'Fragment',
 }
 
@@ -69,20 +75,38 @@ function translate(key) {
 const sectionReg = registrations.find(entry => entry.options.name === 'conversation.session.panel.section')
 const actionsReg = registrations.find(entry => entry.options.name === 'conversation.session.panel.section.actions')
 
-function renderRegistration(registration, state) {
+function renderRegistration(registration, state, statuses = new Map()) {
   const { component, options } = registration
   const injected = typeof options.inject === 'function' ? options.inject() : {}
   return component({
     sessionId: 'S1',
     useSessions: (selector) => selector(state),
+    useSessionStatus: (selector) => selector(statuses),
     t: translate,
     ...injected,
   })
 }
 
 /** Render the section the way the slot machinery would: options plus injected face. */
-function render(state) {
-  return renderRegistration(sectionReg, state)
+function render(state, statuses) {
+  return renderRegistration(sectionReg, state, statuses)
+}
+
+function findNode(node, predicate) {
+  if (node === null || node === undefined || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const hit = findNode(child, predicate)
+      if (hit !== undefined) return hit
+    }
+    return undefined
+  }
+  if (predicate(node)) return node
+  for (const child of node.children ?? []) {
+    const hit = findNode(child, predicate)
+    if (hit !== undefined) return hit
+  }
+  return undefined
 }
 
 /** Depth-first collect of every text child in the stubbed tree. */
@@ -150,7 +174,12 @@ const state = {
   },
 }
 
-const tree = render(state)
+const dataStatuses = new Map([
+  ['C1', { running: true }],
+  ['C2', { running: true }],
+  ['C3', { running: true }],
+])
+const tree = render(state, dataStatuses)
 const flat = texts(tree)
 check('renders a list root', tree.children[0].type, 'ul')
 check('row-1 route carries provider + effort', flat.includes('deepseek-account/deepseek-flash \u00b7 low'), true)
@@ -232,11 +261,12 @@ const idleParentState = {
 const idleFlat = texts(render(idleParentState))
 check('idle parent with hint values still renders', idleFlat.includes('deepseek-account/deepseek-flash'), true)
 
-// --- fold control: 4 rows shown, hidden rows behind the Chinese toggle ---
+// --- running first, newest-first within each group, and fold behavior ---
 const manyChildren = Array.from({ length: 6 }, (_, index) => ({
   id: `C${index + 1}`,
   mode: 'continuable',
   label: `子代理 ${index + 1}`,
+  createdAt: 100 + index,
 }))
 const foldState = {
   projectionsBySession: {
@@ -246,8 +276,79 @@ const foldState = {
 const foldTree = render(foldState)
 const foldFlat = texts(foldTree)
 check('fold toggle present with many rows', foldFlat.includes('展开'), true)
-check('fold shows four rows', foldFlat.includes('子代理 4'), true)
-check('fold hides fifth row', foldFlat.includes('子代理 5'), false)
+check('no-running collapsed hides rows behind fold', foldFlat.includes('子代理 1'), false)
+
+const runningStatuses = new Map([['C1', { running: true }]])
+const runningTree = render(foldState, runningStatuses)
+const runningFlat = texts(runningTree)
+check('running child shown collapsed', runningFlat.includes('子代理 1'), true)
+check('inactive newer child stays folded', runningFlat.includes('子代理 6'), false)
+check('running marker reaches rendered row', JSON.stringify(runningTree).includes('"data-subagent-running":""'), true)
+
+const orderedState = {
+  projectionsBySession: {
+    S1: {
+      state: 'idle',
+      values: {
+        subagentCatalog: [
+          { id: 'C1', mode: 'continuable', label: '最旧', createdAt: 100 },
+          { id: 'C2', mode: 'continuable', label: '中间', createdAt: 200 },
+          { id: 'C3', mode: 'continuable', label: '最新', createdAt: 300 },
+        ],
+      },
+    },
+  },
+}
+const allRunning = new Map([
+  ['C1', { running: true }],
+  ['C2', { running: true }],
+  ['C3', { running: true }],
+])
+const orderedFlat = texts(render(orderedState, allRunning))
+check(
+  'running rows are newest first',
+  orderedFlat.indexOf('最新') >= 0
+    && orderedFlat.indexOf('最新') < orderedFlat.indexOf('中间')
+    && orderedFlat.indexOf('中间') < orderedFlat.indexOf('最旧'),
+  true,
+)
+
+const pinnedState = {
+  projectionsBySession: {
+    S1: {
+      state: 'idle',
+      values: {
+        subagentCatalog: [
+          { id: 'C1', mode: 'continuable', label: '旧响应', createdAt: 100 },
+          { id: 'C2', mode: 'continuable', label: '新未响应', createdAt: 200 },
+        ],
+      },
+    },
+  },
+}
+const pinnedFlat = texts(render(pinnedState, new Map([['C1', { running: true }]])))
+check(
+  'running pinned above newer inactive',
+  pinnedFlat.indexOf('旧响应') >= 0 && pinnedFlat.indexOf('旧响应') < pinnedFlat.indexOf('新未响应'),
+  true,
+)
+
+mockExpandedState = false
+const collapsedWithToggle = render(foldState, runningStatuses)
+const toggle = findNode(collapsedWithToggle, node => node.props && 'data-delegation-routes-fold' in node.props)
+check('fold button exists', toggle !== undefined, true)
+toggle.props.onClick()
+const expandedFlat = texts(render(foldState, runningStatuses))
+check('expanded shows collapse label', expandedFlat.includes('收起'), true)
+check('expanded shows all rows', expandedFlat.includes('子代理 6'), true)
+check(
+  'expanded keeps running first then newest-first inactive',
+  expandedFlat.indexOf('子代理 1') < expandedFlat.indexOf('子代理 6')
+    && expandedFlat.indexOf('子代理 6') < expandedFlat.indexOf('子代理 2'),
+  true,
+)
+mockExpandedState = false
+
 const smallFlat = texts(render(parentRouteState))
 check('no fold toggle for short list', smallFlat.includes('展开'), false)
 
@@ -255,6 +356,7 @@ check('no fold toggle for short list', smallFlat.includes('展开'), false)
 const withoutT = registrations[0].component({
   sessionId: 'S1',
   useSessions: (selector) => selector(state),
+  useSessionStatus: (selector) => selector(dataStatuses),
   ...registrations[0].options.inject(),
 })
 check('fallbackT keeps the active locale', texts(withoutT).includes('尚无请求'), true)
@@ -264,4 +366,4 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(' - ' + failure)
   process.exit(1)
 }
-console.log('PASS 30 checks')
+console.log('PASS 38 checks')

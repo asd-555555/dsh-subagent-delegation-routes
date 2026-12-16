@@ -1,6 +1,6 @@
 {
   "name": "dsh-subagent-delegation-routes",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "description": "Shows the provider/model/reasoning effort each subagent actually ran on, as its own section of the Session panel.",

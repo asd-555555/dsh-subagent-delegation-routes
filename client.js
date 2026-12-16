@@ -81,8 +81,14 @@ window.__ModuleLoader__.load({
       return selection.lastUsed || selection.next || null
     }
 
+    /** Whether one child Session is running right now, preferring live status over the summary flag. */
+    function isRunningChild(statuses, summary, sessionId) {
+      const live = statuses === undefined ? undefined : statuses.get(sessionId)?.running
+      return (live ?? (summary === undefined ? false : summary.running === true)) === true
+    }
+
     /** Flatten the parent catalog plus each child route into comparable rows. */
-    function collectRows(state, sessionId) {
+    function collectRows(state, sessionId, statuses) {
       if (state === undefined || state.projectionsBySession === undefined) return []
       const parent = state.projectionsBySession[sessionId]
       const catalog = parent === undefined || parent.values === undefined ? undefined : parent.values.subagentCatalog
@@ -92,7 +98,8 @@ window.__ModuleLoader__.load({
       const parentProvider = parentRoute === null ? '' : parentRoute.provider
 
       const rows = []
-      for (const entry of catalog) {
+      for (let index = 0; index < catalog.length; index += 1) {
+        const entry = catalog[index]
         if (entry === undefined || entry === null || entry.mode === 'external') continue
         const route = routeOf(state, entry.id)
         const summary = state.byId === undefined || state.byId === null ? undefined : state.byId[entry.id]
@@ -101,6 +108,9 @@ window.__ModuleLoader__.load({
           id: String(entry.id),
           label: String(label),
           mode: entry.mode === undefined ? 'unknown' : entry.mode,
+          createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : 0,
+          order: index,
+          running: isRunningChild(statuses, summary, entry.id),
           provider: route === null ? '' : route.provider,
           model: route === null ? '' : route.model,
           effort: route === null || route.reasoningEffort === undefined ? '' : route.reasoningEffort,
@@ -249,9 +259,12 @@ window.__ModuleLoader__.load({
       const useSessions = props.useSessions
       const tr = translator(typeof props.t === 'function' ? props.t : props.fallbackT)
       const [expanded, setExpanded] = React.useState(false)
+      const statuses = typeof props.useSessionStatus === 'function'
+        ? props.useSessionStatus(snapshot => snapshot)
+        : undefined
 
       // A string snapshot keeps the selector's identity stable across renders.
-      const signature = useSessions(state => JSON.stringify(collectRows(state, sessionId)))
+      const signature = useSessions(state => JSON.stringify(collectRows(state, sessionId, statuses)))
       const rows = React.useMemo(() => {
         try {
           return JSON.parse(signature)
@@ -262,10 +275,17 @@ window.__ModuleLoader__.load({
 
       if (rows.length === 0) return null
 
-      const defaultShown = Math.min(rows.length, FOLD_LIMIT)
-      const hiddenCount = rows.length - defaultShown
+      // Running subagents first, newest first inside each group.
+      const ordered = rows.slice().sort((left, right) => {
+        if (left.running !== right.running) return left.running ? -1 : 1
+        if (right.createdAt !== left.createdAt) return right.createdAt - left.createdAt
+        return right.order - left.order
+      })
+      const runningCount = ordered.reduce((count, row) => count + (row.running ? 1 : 0), 0)
+      const defaultShown = Math.min(runningCount, FOLD_LIMIT)
+      const hiddenCount = ordered.length - defaultShown
       const foldable = hiddenCount >= MIN_FOLD_HIDDEN
-      const shown = foldable && !expanded ? rows.slice(0, defaultShown) : rows
+      const shown = foldable && !expanded ? ordered.slice(0, defaultShown) : ordered
       const foldLabel = expanded ? tr('fold.less') : tr('fold.more')
 
       return h(
@@ -284,6 +304,7 @@ window.__ModuleLoader__.load({
             {
               key: row.id,
               style: S.row,
+              'data-subagent-running': row.running ? '' : undefined,
               'data-subagent-route': row.model === '' ? 'pending' : row.provider + '/' + row.model,
             },
             h('span', { style: S.label, title: row.label }, row.label),
