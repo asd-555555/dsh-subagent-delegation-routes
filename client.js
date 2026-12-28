@@ -11,6 +11,12 @@
  * documented replacement, `conversation.session.panel.section`, with its own
  * id, order, and label. The panel draws the section title and hides a section
  * that renders nothing.
+ *
+ * DSH 0.4.0 offers the Session panel's shared row markup
+ * (`data-session-panel-row` / `data-row-part`) and its own fold row as the
+ * `conversation.session.panel.fold` Component Factory; this uses both and
+ * keeps the local fold control only as a fallback for a composition without
+ * that factory.
  */
 
 window.__ModuleLoader__.load({
@@ -21,6 +27,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'subagent-delegation-routes'
     const SECTION_ID = 'delegation-routes'
+    const FOLD_FACTORY = 'conversation.session.panel.fold'
     const FOLD_LIMIT = 4
     const MIN_FOLD_HIDDEN = 2
 
@@ -136,39 +143,23 @@ window.__ModuleLoader__.load({
         minWidth: 0,
         listStyle: 'none',
       },
-      row: {
-        display: 'flex',
-        alignItems: 'baseline',
-        gap: 7,
-        minWidth: 0,
-        padding: '4px 6px',
-      },
-      label: {
-        flex: '1 1 auto',
-        minWidth: 0,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-        color: 'var(--dsw-alias-label-secondary)',
-        fontSize: 12,
-        lineHeight: '17px',
-      },
-      route: {
-        flex: 'none',
-        maxWidth: '60%',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
-        color: 'var(--dsw-alias-label-primary)',
-        fontSize: 12,
-        fontVariantNumeric: 'tabular-nums',
-        lineHeight: '17px',
-      },
-      pending: {
-        flex: 'none',
+      iconIdle: {
         color: 'var(--dsw-alias-label-tertiary)',
-        fontSize: 12,
-        lineHeight: '17px',
+      },
+      iconRunning: {
+        color: 'var(--dsw-alias-state-business-primary)',
+      },
+      trailing: {
+        maxWidth: '60%',
+        minWidth: 0,
+        fontVariantNumeric: 'tabular-nums',
+      },
+      trailingText: {
+        display: 'block',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
       },
       badges: {
         display: 'inline-flex',
@@ -229,6 +220,7 @@ window.__ModuleLoader__.load({
       '  justify-content: flex-start;',
       '  order: 1;',
       '  overflow: visible;',
+      '  visibility: visible !important;',
       '}',
       '[data-session-panel-section="delegation-routes"] > div:first-child > [data-section-fold-icon] {',
       '  order: 2;',
@@ -287,6 +279,56 @@ window.__ModuleLoader__.load({
       const foldable = hiddenCount >= MIN_FOLD_HIDDEN
       const shown = foldable && !expanded ? ordered.slice(0, defaultShown) : ordered
       const foldLabel = expanded ? tr('fold.less') : tr('fold.more')
+      const foldName = tr('fold.name', { label: foldLabel, section: tr('title') })
+      const toggleFold = () => { setExpanded(value => !value) }
+      const fallbackFold = h(
+        'div',
+        { style: S.foldRow },
+        h(
+          'button',
+          {
+            type: 'button',
+            style: S.foldButton,
+            'data-delegation-routes-fold': '',
+            'aria-expanded': expanded,
+            'aria-label': foldName,
+            onClick: toggleFold,
+          },
+          h(
+            'span',
+            { style: S.foldIcon, 'aria-hidden': true },
+            h(
+              'svg',
+              {
+                viewBox: '0 0 16 16',
+                width: 14,
+                height: 14,
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.5,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
+                style: { transform: expanded ? 'rotate(180deg)' : undefined },
+              },
+              h('path', { d: 'M3.5 6l4.5 4.5L12.5 6' }),
+            ),
+          ),
+          h('span', null, foldLabel),
+        ),
+      )
+      const renderFactorySlot = typeof props.renderFactorySlot === 'function'
+        ? props.renderFactorySlot
+        : undefined
+      const foldControl = foldable
+        ? (renderFactorySlot === undefined
+          ? fallbackFold
+          : renderFactorySlot(FOLD_FACTORY, {
+            expanded,
+            label: foldLabel,
+            name: foldName,
+            onToggle: toggleFold,
+          }, { fallback: fallbackFold }))
+        : null
 
       return h(
         React.Fragment,
@@ -303,49 +345,48 @@ window.__ModuleLoader__.load({
             'li',
             {
               key: row.id,
-              style: S.row,
+              'data-session-panel-row': '',
               'data-subagent-running': row.running ? '' : undefined,
               'data-subagent-route': row.model === '' ? 'pending' : row.provider + '/' + row.model,
             },
-            h('span', { style: S.label, title: row.label }, row.label),
-            h('span', { style: row.model === '' ? S.pending : S.route }, routeText(row, tr)),
-          )),
-        ),
-        foldable && h(
-          'div',
-          { style: S.foldRow },
-          h(
-            'button',
-            {
-              type: 'button',
-              style: S.foldButton,
-              'data-delegation-routes-fold': '',
-              'aria-expanded': expanded,
-              'aria-label': tr('fold.name', { label: foldLabel, section: tr('title') }),
-              onClick: () => { setExpanded(value => !value) },
-            },
             h(
               'span',
-              { style: S.foldIcon, 'aria-hidden': true },
+              { 'data-row-part': 'body' },
               h(
-                'svg',
+                'span',
                 {
-                  viewBox: '0 0 16 16',
-                  width: 14,
-                  height: 14,
-                  fill: 'none',
-                  stroke: 'currentColor',
-                  strokeWidth: 1.5,
-                  strokeLinecap: 'round',
-                  strokeLinejoin: 'round',
-                  style: { transform: expanded ? 'rotate(180deg)' : undefined },
+                  'data-row-part': 'icon',
+                  'aria-hidden': true,
+                  style: row.running ? S.iconRunning : S.iconIdle,
                 },
-                h('path', { d: 'M3.5 6l4.5 4.5L12.5 6' }),
+                h(
+                  'svg',
+                  {
+                    viewBox: '0 0 16 16',
+                    width: 16,
+                    height: 16,
+                    fill: 'none',
+                    stroke: 'currentColor',
+                    strokeWidth: 1.25,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                  },
+                  h('path', { d: 'M4.5 3.5v9M4.5 6.5h3.6a1.4 1.4 0 0 0 1.4-1.4V3.5M4.5 9.5h3.6a1.4 1.4 0 0 1 1.4 1.4v1.6' }),
+                  h('circle', { cx: 4.5, cy: 3.5, r: 1.25, fill: 'currentColor', stroke: 'none' }),
+                  h('circle', { cx: 9.5, cy: 3.5, r: 1.25, fill: 'currentColor', stroke: 'none' }),
+                  h('circle', { cx: 9.5, cy: 12.5, r: 1.25, fill: 'currentColor', stroke: 'none' }),
+                ),
               ),
+              h('span', { 'data-row-part': 'content', title: row.label }, row.label),
             ),
-            h('span', null, foldLabel),
-          ),
+            h(
+              'span',
+              { 'data-row-part': 'trailing', style: S.trailing },
+              h('span', { style: S.trailingText, title: routeText(row, tr) }, routeText(row, tr)),
+            ),
+          )),
         ),
+        foldControl,
       )
     }
 

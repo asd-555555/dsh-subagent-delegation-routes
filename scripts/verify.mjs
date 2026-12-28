@@ -45,6 +45,7 @@ const plugin = loaded.factory((name) => {
 
 const dictionaries = {}
 const registrations = []
+const factoryCalls = []
 plugin.apply({
   effect: (fn) => fn(),
   locale: {
@@ -75,21 +76,40 @@ function translate(key) {
 const sectionReg = registrations.find(entry => entry.options.name === 'conversation.session.panel.section')
 const actionsReg = registrations.find(entry => entry.options.name === 'conversation.session.panel.section.actions')
 
-function renderRegistration(registration, state, statuses = new Map()) {
+function renderRegistration(registration, state, statuses = new Map(), withFactory = true) {
   const { component, options } = registration
   const injected = typeof options.inject === 'function' ? options.inject() : {}
+  const renderFactorySlot = (name, props, renderOptions) => {
+    factoryCalls.push({ name, props, options: renderOptions })
+    return {
+      type: 'factory',
+      props: { 'data-factory': name },
+      children: [{
+        type: 'button',
+        props: {
+          'data-delegation-routes-fold': '',
+          'data-factory-toggle': '',
+          'aria-expanded': props.expanded,
+          'aria-label': props.name,
+          onClick: props.onToggle,
+        },
+        children: [props.label],
+      }],
+    }
+  }
   return component({
     sessionId: 'S1',
     useSessions: (selector) => selector(state),
     useSessionStatus: (selector) => selector(statuses),
     t: translate,
+    ...(withFactory ? { renderFactorySlot } : {}),
     ...injected,
   })
 }
 
 /** Render the section the way the slot machinery would: options plus injected face. */
-function render(state, statuses) {
-  return renderRegistration(sectionReg, state, statuses)
+function render(state, statuses, withFactory = true) {
+  return renderRegistration(sectionReg, state, statuses, withFactory)
 }
 
 function findNode(node, predicate) {
@@ -136,6 +156,7 @@ check('count slot name', actionsReg.options.name, 'conversation.session.panel.se
 check('count key', actionsReg.options.key, 'delegation-routes')
 check('badge placement style injected', appendedStyles.length, 1)
 check('style moves the action beside the title', appendedStyles[0].textContent.includes('order: 1;'), true)
+check('badge stays visible while the header is hovered', appendedStyles[0].textContent.includes('visibility: visible !important;'), true)
 
 // --- data path ---
 const state = {
@@ -284,6 +305,16 @@ const runningFlat = texts(runningTree)
 check('running child shown collapsed', runningFlat.includes('子代理 1'), true)
 check('inactive newer child stays folded', runningFlat.includes('子代理 6'), false)
 check('running marker reaches rendered row', JSON.stringify(runningTree).includes('"data-subagent-running":""'), true)
+const migratedRow = findNode(runningTree, node => node.props && node.props['data-session-panel-row'] === '')
+check('rows use shared panel row markup', migratedRow !== undefined, true)
+const migratedRowJson = JSON.stringify(migratedRow)
+check('row has shared body, icon, content and trailing parts', [
+  '"data-row-part":"body"',
+  '"data-row-part":"icon"',
+  '"data-row-part":"content"',
+  '"data-row-part":"trailing"',
+].every(part => migratedRowJson.includes(part)), true)
+check('running row icon uses accent color', migratedRowJson.includes('state-business-primary'), true)
 
 const orderedState = {
   projectionsBySession: {
@@ -334,7 +365,14 @@ check(
 )
 
 mockExpandedState = false
+const callsBeforeFold = factoryCalls.length
 const collapsedWithToggle = render(foldState, runningStatuses)
+const foldCall = factoryCalls[callsBeforeFold]
+check('uses the panel fold factory', foldCall.name, 'conversation.session.panel.fold')
+check('fold factory gets collapsed state', foldCall.props.expanded, false)
+check('fold factory gets visible label', foldCall.props.label, '展开')
+check('fold factory gets accessible name', foldCall.props.name, '展开（委派路由）')
+check('fold factory gets local fallback', foldCall.options.fallback !== undefined, true)
 const toggle = findNode(collapsedWithToggle, node => node.props && 'data-delegation-routes-fold' in node.props)
 check('fold button exists', toggle !== undefined, true)
 toggle.props.onClick()
@@ -348,6 +386,10 @@ check(
   true,
 )
 mockExpandedState = false
+
+const fallbackTree = render(foldState, runningStatuses, false)
+const fallbackFlat = texts(fallbackTree)
+check('own fold control remains without factory', fallbackFlat.includes('展开'), true)
 
 const smallFlat = texts(render(parentRouteState))
 check('no fold toggle for short list', smallFlat.includes('展开'), false)
@@ -366,4 +408,4 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(' - ' + failure)
   process.exit(1)
 }
-console.log('PASS 38 checks')
+console.log('PASS 48 checks')
